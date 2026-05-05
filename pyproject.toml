@@ -1,0 +1,43 @@
+[project]
+name = "verilog-retrieval"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "flash-attn",
+    "numpy>=2.4.4",
+    "pandas>=3.0.2",
+    "pyslang>=10.0.0",
+    "scikit-learn>=1.8.0",
+    "scipy>=1.17.1",
+    "sentence-transformers>=5.4.1",
+    "torch==2.9.1",
+    "torchvision",
+    "transformers>=5.7.0",
+]
+
+[dependency-groups]
+dev = [
+    "cython>=3.2.4",
+    "psutil>=7",
+    "ruff>=0.15.12",
+    "setuptools>=76.0.0",
+    "ty>=0.0.34",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch" }]
+torchvision = [{ index = "pytorch" }]
+flash-attn = { path = "../.prebuilt/whls/flash_attn-2.8.3+cu12torch2.9cxx11abiTRUE-cp312-cp312-linux_x86_64.whl" }
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://mirrors.aliyun.com/pypi/simple"
+default = true
+
+[[tool.uv.index]]
+name = "pytorch"
+url = "https://mirrors.aliyun.com/pytorch-wheels/cu129"
+explicit = true
+format = "flat"
