@@ -2,10 +2,20 @@
 """Evaluate IR models on the NL->RTL benchmark.
 
 Usage:
-    HF_HUB_OFFLINE=1 uv run scripts/evaluate.py [model1 model2 ...]
+    HF_HUB_OFFLINE=1 uv run scripts/evaluate.py [options] [model1 model2 ...]
 
-If no models specified, evaluates all models in MODELS list.
-After all evaluations, prints a comparison table and saves results.
+Examples:
+    # All models, all datasets
+    HF_HUB_OFFLINE=1 uv run scripts/evaluate.py
+
+    # Specific models
+    HF_HUB_OFFLINE=1 uv run scripts/evaluate.py voyageai/voyage-4-nano Qwen/Qwen3-Embedding-0.6B
+
+    # Specific datasets
+    HF_HUB_OFFLINE=1 uv run scripts/evaluate.py -d original normalized hard_alu
+
+    # Quick test
+    HF_HUB_OFFLINE=1 uv run scripts/evaluate.py --test 200 voyageai/voyage-4-nano
 """
 
 import gc
@@ -197,14 +207,33 @@ def save_results(all_results: dict):
 def main():
     import argparse
 
-    parser = argparse.ArgumentParser(description="Evaluate IR models on NL->RTL benchmark")
-    parser.add_argument("models", nargs="*", help="Model names (default: all)")
+    parser = argparse.ArgumentParser(
+        description="Evaluate IR models on NL->RTL benchmark",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("models", nargs="*", help="Model names to evaluate (default: all)")
+    parser.add_argument("-d", "--datasets", nargs="+", help="Datasets to evaluate (default: all discovered)")
     parser.add_argument("--test", type=int, default=0, metavar="N", help="Use only first N queries for quick testing")
+    parser.add_argument("--list", action="store_true", help="List available datasets and exit")
     args = parser.parse_args()
 
+    all_available = discover_datasets()
+
+    if args.list:
+        print("Available datasets:")
+        for ds in all_available:
+            q = json.loads((DATA_DIR / ds / "queries.json").read_text())
+            print(f"  {ds} ({len(q)} queries)")
+        return
+
     models = args.models or MODELS
+    datasets = args.datasets if args.datasets else all_available
+    # Validate dataset names
+    unknown = set(datasets) - set(all_available)
+    if unknown:
+        parser.error(f"Unknown datasets: {', '.join(sorted(unknown))}. Available: {', '.join(all_available)}")
+
     limit = args.test
-    datasets = discover_datasets()
 
     if limit:
         print(f"[TEST MODE] Using first {limit} queries per dataset")
