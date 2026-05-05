@@ -212,7 +212,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("models", nargs="*", help="Model names to evaluate (default: all)")
-    parser.add_argument("-d", "--datasets", nargs="+", help="Datasets to evaluate (default: all discovered)")
+    parser.add_argument("-d", "--datasets", nargs="+", help="Datasets to evaluate (default: all). Use 'hard' as shorthand for all hard_* datasets.")
     parser.add_argument("--test", type=int, default=0, metavar="N", help="Use only first N queries for quick testing")
     parser.add_argument("--list", action="store_true", help="List available datasets and exit")
     args = parser.parse_args()
@@ -227,7 +227,16 @@ def main():
         return
 
     models = args.models or MODELS
-    datasets = args.datasets if args.datasets else all_available
+    # Resolve dataset args: "hard" expands to all hard_*
+    if args.datasets:
+        datasets = []
+        for d in args.datasets:
+            if d == "hard":
+                datasets.extend(d2 for d2 in all_available if d2.startswith("hard_"))
+            else:
+                datasets.append(d)
+    else:
+        datasets = all_available
     # Validate dataset names
     unknown = set(datasets) - set(all_available)
     if unknown:
