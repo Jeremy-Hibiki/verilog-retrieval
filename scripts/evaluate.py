@@ -29,7 +29,16 @@ MODELS = [
     "jinaai/jina-embeddings-v4-vllm-code",
 ]
 
-DATASETS = ["original", "normalized", "hard_samples"]
+DATASETS = ["original", "normalized"]
+
+
+def discover_datasets():
+    """Return list of all available dataset names, including hard_* categories."""
+    datasets = [d for d in DATASETS if (DATA_DIR / d).exists()]
+    for d in sorted(DATA_DIR.iterdir()):
+        if d.is_dir() and d.name.startswith("hard_") and (d / "queries.json").exists():
+            datasets.append(d.name)
+    return datasets
 
 METRICS = [
     "recall@1",
@@ -195,7 +204,7 @@ def main():
 
     models = args.models or MODELS
     limit = args.test
-    datasets = [d for d in DATASETS if (DATA_DIR / d).exists()]
+    datasets = discover_datasets()
 
     if limit:
         print(f"[TEST MODE] Using first {limit} queries per dataset")

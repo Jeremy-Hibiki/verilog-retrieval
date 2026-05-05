@@ -129,28 +129,37 @@ def categorize_modules(pairs):
 
 
 def build_hard_samples_dataset(pairs):
-    """Build hard sample IR dataset with functionally similar modules."""
-    categories = categorize_modules(pairs)
-    queries = {}
-    corpus = {}
-    relevant_docs = {}
+    """Build per-category hard sample IR datasets.
 
-    # Use categories with enough samples for hard negative mining
+    Each category is a standalone retrieval task: corpus contains only modules
+    of that category, so the model must distinguish among functionally similar
+    designs (e.g. different ALU widths/ops).
+    """
+    categories = categorize_modules(pairs)
+    datasets = {}
+
     for cat, cat_pairs in categories.items():
-        if len(cat_pairs) < 3:
+        if len(cat_pairs) < 5:
             continue
 
-        for i, p in enumerate(cat_pairs):
-            qid = f"q_{cat}_{p['id']}"
-            cid = f"c_{cat}_{p['id']}"
+        queries = {}
+        corpus = {}
+        relevant_docs = {}
 
+        for p in cat_pairs:
+            qid = f"q_{p['id']}"
+            cid = f"c_{p['id']}"
             queries[qid] = p["spec"]
             corpus[cid] = p["rtl"]
-
-            # Relevant: only the exact match
             relevant_docs[qid] = {cid}
 
-    return {"queries": queries, "corpus": corpus, "relevant_docs": relevant_docs}
+        datasets[cat] = {
+            "queries": queries,
+            "corpus": corpus,
+            "relevant_docs": relevant_docs,
+        }
+
+    return datasets
 
 
 def save_dataset(dataset, name):
@@ -187,16 +196,16 @@ def main():
     normalized = build_normalized_dataset(pairs)
     save_dataset(normalized, "normalized")
 
-    print("\nBuilding hard samples dataset...")
-    hard = build_hard_samples_dataset(pairs)
-    save_dataset(hard, "hard_samples")
+    print("\nBuilding hard samples datasets (per-category)...")
+    hard_datasets = build_hard_samples_dataset(pairs)
+    for cat, ds in sorted(hard_datasets.items()):
+        save_dataset(ds, f"hard_{cat}")
 
     # Save category stats
-    categories = categorize_modules(pairs)
-    cat_stats = {cat: len(ps) for cat, ps in sorted(categories.items(), key=lambda x: -len(x[1]))}
+    cat_stats = {cat: len(ds["queries"]) for cat, ds in sorted(hard_datasets.items(), key=lambda x: -len(x[1]["queries"]))}
     (OUTPUT_DIR / "category_stats.json").write_text(json.dumps(cat_stats, indent=2))
     print(f"\nCategory stats:")
-    for cat, count in list(cat_stats.items())[:20]:
+    for cat, count in cat_stats.items():
         print(f"  {cat}: {count}")
 
 
