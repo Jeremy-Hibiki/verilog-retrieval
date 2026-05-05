@@ -2,7 +2,7 @@
 """Evaluate IR models on the NL->RTL benchmark.
 
 Usage:
-    HF_HUB_OFFLINE=1 uv run python scripts/evaluate.py [model1 model2 ...]
+    HF_HUB_OFFLINE=1 uv run scripts/evaluate.py [model1 model2 ...]
 
 If no models specified, evaluates all models in MODELS list.
 After all evaluations, prints a comparison table and saves results.

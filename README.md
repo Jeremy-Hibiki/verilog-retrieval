@@ -47,7 +47,7 @@ uv sync
 ### Step 1: 数据提取与清洗
 
 ```bash
-uv run python scripts/extract_and_clean.py
+uv run scripts/extract_and_clean.py
 ```
 
 **过滤规则：** 无代码块 → 无 module → Testbench → 门级（含 Verilog 门原语）→ Verible 语法失败 → 格式化。
@@ -57,7 +57,7 @@ uv run python scripts/extract_and_clean.py
 ### Step 2: 构建 IR 数据集
 
 ```bash
-uv run python scripts/build_ir_datasets.py
+uv run scripts/build_ir_datasets.py
 ```
 
 生成以下数据集：
@@ -76,15 +76,15 @@ uv run python scripts/build_ir_datasets.py
 
 ```bash
 # 全量评测所有模型（自动发现 hard_* 子集）
-HF_HUB_OFFLINE=1 uv run python scripts/evaluate.py
+HF_HUB_OFFLINE=1 uv run scripts/evaluate.py
 
 # 指定模型
-HF_HUB_OFFLINE=1 uv run python scripts/evaluate.py \
+HF_HUB_OFFLINE=1 uv run scripts/evaluate.py \
     voyageai/voyage-4-nano \
     Qwen/Qwen3-Embedding-0.6B
 
 # 快速调试：只用前 N 条
-HF_HUB_OFFLINE=1 uv run python scripts/evaluate.py --test 200
+HF_HUB_OFFLINE=1 uv run scripts/evaluate.py --test 200
 ```
 
 评测完成后输出对比表格，同时保存 `results/all_results.json` 和 `results/summary.csv`。
