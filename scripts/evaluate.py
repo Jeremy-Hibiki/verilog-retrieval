@@ -11,7 +11,6 @@ After all evaluations, prints a comparison table and saves results.
 import gc
 import json
 import os
-import sys
 from pathlib import Path
 
 import torch
