@@ -33,16 +33,19 @@ MODELS = [
 DATASETS = ["original", "normalized", "hard_samples"]
 
 METRICS = [
-    "Recall@1",
-    "Recall@5",
-    "Recall@10",
-    "Recall@20",
-    "NDCG@1",
-    "NDCG@5",
-    "NDCG@10",
-    "NDCG@20",
-    "MRR@10",
+    "recall@1",
+    "recall@5",
+    "recall@10",
+    "recall@20",
+    "ndcg@1",
+    "ndcg@5",
+    "ndcg@10",
+    "ndcg@20",
+    "mrr@10",
 ]
+
+DISPLAY_NAMES = {m: m.capitalize() for m in METRICS}
+DISPLAY_NAMES.update({f"ndcg@{k}": f"NDCG@{k}" for k in [1, 5, 10, 20]})
 
 
 def load_dataset(name: str, limit: int = 0):
@@ -110,6 +113,13 @@ def evaluate_one(model_name: str, dataset_name: str, output_dir: Path, limit: in
     return results
 
 
+def _get_metric(all_results: dict, model: str, dataset: str, metric: str):
+    """Look up a metric value matching '{sanitized_model}_cosine_{metric}'."""
+    results = all_results.get(f"{model}/{dataset}", {})
+    prefix = model.replace("/", "_") + f"_{dataset}_cosine_{metric}"
+    return results.get(prefix)
+
+
 def print_table(all_results: dict, models: list[str], datasets: list[str]):
     short_names = [m.split("/")[-1] for m in models]
     col_w = max(max(len(n) for n in short_names), 16)
@@ -138,10 +148,10 @@ def print_table(all_results: dict, models: list[str], datasets: list[str]):
         print(sep)
 
         for metric in METRICS:
-            key = metric.replace("@", "_at_k_")
-            row = f"| {metric:<{ds_w + metric_w + 2}}"
+            display = DISPLAY_NAMES[metric]
+            row = f"| {display:<{ds_w + metric_w + 2}}"
             for model in models:
-                val = all_results.get(f"{model}/{ds}", {}).get(key)
+                val = _get_metric(all_results, model, ds, metric)
                 row += f" | {val:>{col_w}.4f}" if val is not None else f" | {'N/A':>{col_w}}"
             row += " |"
             print(row)
@@ -165,12 +175,12 @@ def save_results(all_results: dict):
         f.write("dataset,metric," + ",".join(short_names) + "\n")
         for ds in datasets:
             for metric in METRICS:
-                key = metric.replace("@", "_at_k_")
+                display = DISPLAY_NAMES[metric]
                 vals = []
                 for model in models:
-                    v = all_results.get(f"{model}/{ds}", {}).get(key)
+                    v = _get_metric(all_results, model, ds, metric)
                     vals.append(f"{v:.4f}" if v is not None else "")
-                f.write(f"{ds},{metric}," + ",".join(vals) + "\n")
+                f.write(f"{ds},{display}," + ",".join(vals) + "\n")
 
     print(f"Raw results: {raw_path}")
     print(f"CSV summary: {csv_path}")
@@ -204,9 +214,10 @@ def main():
             try:
                 results = evaluate_one(model_name, ds_name, output_dir, limit=limit)
                 all_results[label] = results
-                for key in sorted(results):
-                    if any(m in key for m in ["Recall", "NDCG", "MRR"]):
-                        print(f"    {key}: {results[key]:.4f}")
+                for metric in METRICS:
+                    val = _get_metric(all_results, model_name, ds_name, metric)
+                    if val is not None:
+                        print(f"    {DISPLAY_NAMES[metric]}: {val:.4f}")
             except Exception as e:
                 print(f"    ERROR: {e}")
                 all_results[label] = {"error": str(e)}
