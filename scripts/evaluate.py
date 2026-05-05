@@ -1,15 +1,27 @@
 #!/usr/bin/env python3
-"""Evaluate IR models on the NL->RTL benchmark."""
+"""Evaluate IR models on the NL->RTL benchmark.
 
+Usage:
+    HF_HUB_OFFLINE=1 uv run python scripts/evaluate.py [model1 model2 ...]
+
+If no models specified, evaluates all models in MODELS list.
+After all evaluations, prints a comparison table and saves results.
+"""
+
+import gc
 import json
 import os
 import sys
 from pathlib import Path
 
+import torch
 from sentence_transformers import SentenceTransformer
-from sentence_transformers.sentence_transformer.evaluation import InformationRetrievalEvaluator
+from sentence_transformers.sentence_transformer.evaluation import (
+    InformationRetrievalEvaluator,
+)
 
 DATA_DIR = Path("data/ir")
+RESULTS_DIR = Path("results")
 
 MODELS = [
     "voyageai/voyage-4-nano",
@@ -20,9 +32,20 @@ MODELS = [
 
 DATASETS = ["original", "normalized", "hard_samples"]
 
+METRICS = [
+    "Recall@1",
+    "Recall@5",
+    "Recall@10",
+    "Recall@20",
+    "NDCG@1",
+    "NDCG@5",
+    "NDCG@10",
+    "NDCG@20",
+    "MRR@10",
+]
+
 
 def load_dataset(name: str):
-    """Load an IR dataset."""
     ds_dir = DATA_DIR / name
     queries = json.loads((ds_dir / "queries.json").read_text())
     corpus = json.loads((ds_dir / "corpus.json").read_text())
@@ -31,21 +54,26 @@ def load_dataset(name: str):
     return queries, corpus, relevant_docs
 
 
-def evaluate_model(model_name: str, dataset_name: str, output_dir: Path):
-    """Evaluate a single model on a single dataset."""
-    print(f"\n{'='*60}")
-    print(f"Model: {model_name}")
-    print(f"Dataset: {dataset_name}")
-    print(f"{'='*60}")
+def cleanup():
+    """Release GPU memory and run garbage collection."""
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.synchronize()
 
+
+def evaluate_one(model_name: str, dataset_name: str, output_dir: Path) -> dict:
+    """Evaluate one model on one dataset, return metrics dict."""
     queries, corpus, relevant_docs = load_dataset(dataset_name)
-
-    print(f"  Queries: {len(queries)}, Corpus: {len(corpus)}")
 
     offline = os.environ.get("HF_HUB_OFFLINE", "0") == "1"
     model = SentenceTransformer(
         model_name,
         trust_remote_code=True,
+        model_kwargs={
+            "attn_implementation": "flash_attention_2",
+            "torch_dtype": "bfloat16",
+        },
         local_files_only=offline,
     )
 
@@ -63,41 +91,104 @@ def evaluate_model(model_name: str, dataset_name: str, output_dir: Path):
 
     results = evaluator(model, output_path=str(output_dir))
 
-    print(f"\n  Results for {model_name} on {dataset_name}:")
-    for key in sorted(results.keys()):
-        if any(metric in key for metric in ["Recall", "NDCG", "MRR"]):
-            print(f"    {key}: {results[key]:.4f}")
+    # Explicit cleanup
+    del model
+    cleanup()
 
     return results
 
 
+def print_table(all_results: dict, models: list[str], datasets: list[str]):
+    short_names = [m.split("/")[-1] for m in models]
+    col_w = max(max(len(n) for n in short_names), 16)
+    ds_w = max(max(len(d) for d in datasets), 10)
+    metric_w = 12
+
+    sep = (
+        "+"
+        + "-" * (ds_w + metric_w + 3)
+        + ("+" + "-" * (col_w + 2)) * len(models)
+        + "+"
+    )
+
+    print(f"\n{'=' * 80}")
+    print("EVALUATION RESULTS SUMMARY")
+    print(f"{'=' * 80}")
+
+    for ds in datasets:
+        print(f"\n--- {ds} ---")
+        print(sep)
+        header = f"| {'Metric':<{ds_w + metric_w + 2}}"
+        for name in short_names:
+            header += f" | {name:>{col_w}}"
+        header += " |"
+        print(header)
+        print(sep)
+
+        for metric in METRICS:
+            key = metric.replace("@", "_at_k_")
+            row = f"| {metric:<{ds_w + metric_w + 2}}"
+            for model in models:
+                val = all_results.get(f"{model}/{ds}", {}).get(key)
+                row += f" | {val:>{col_w}.4f}" if val is not None else f" | {'N/A':>{col_w}}"
+            row += " |"
+            print(row)
+        print(sep)
+
+    print()
+
+
+def save_results(all_results: dict):
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    raw_path = RESULTS_DIR / "all_results.json"
+    raw_path.write_text(json.dumps(all_results, indent=2, default=str))
+
+    models = sorted({k.rsplit("/", 1)[0] for k in all_results if "/" in k})
+    datasets = sorted({k.rsplit("/", 1)[1] for k in all_results if "/" in k})
+    short_names = [m.split("/")[-1] for m in models]
+
+    csv_path = RESULTS_DIR / "summary.csv"
+    with open(csv_path, "w") as f:
+        f.write("dataset,metric," + ",".join(short_names) + "\n")
+        for ds in datasets:
+            for metric in METRICS:
+                key = metric.replace("@", "_at_k_")
+                vals = []
+                for model in models:
+                    v = all_results.get(f"{model}/{ds}", {}).get(key)
+                    vals.append(f"{v:.4f}" if v is not None else "")
+                f.write(f"{ds},{metric}," + ",".join(vals) + "\n")
+
+    print(f"Raw results: {raw_path}")
+    print(f"CSV summary: {csv_path}")
+
+
 def main():
-    model_list = sys.argv[1:] if len(sys.argv) > 1 else MODELS
-    datasets = DATASETS
+    models = sys.argv[1:] if len(sys.argv) > 1 else MODELS
+    datasets = [d for d in DATASETS if (DATA_DIR / d).exists()]
 
-    all_results = {}
+    all_results: dict = {}
 
-    for model_name in model_list:
+    for model_name in models:
         for ds_name in datasets:
-            ds_dir = DATA_DIR / ds_name
-            if not ds_dir.exists():
-                print(f"Dataset {ds_name} not found, skipping.")
-                continue
-
-            output_dir = Path("results") / model_name.replace("/", "_") / ds_name
+            label = f"{model_name}/{ds_name}"
+            output_dir = RESULTS_DIR / model_name.replace("/", "_") / ds_name
             output_dir.mkdir(parents=True, exist_ok=True)
 
+            print(f"\n>>> {label}")
             try:
-                results = evaluate_model(model_name, ds_name, output_dir)
-                all_results[f"{model_name}/{ds_name}"] = results
+                results = evaluate_one(model_name, ds_name, output_dir)
+                all_results[label] = results
+                for key in sorted(results):
+                    if any(m in key for m in ["Recall", "NDCG", "MRR"]):
+                        print(f"    {key}: {results[key]:.4f}")
             except Exception as e:
-                print(f"Error evaluating {model_name} on {ds_name}: {e}")
-                all_results[f"{model_name}/{ds_name}"] = {"error": str(e)}
+                print(f"    ERROR: {e}")
+                all_results[label] = {"error": str(e)}
 
-    # Save combined results
-    results_path = Path("results") / "all_results.json"
-    results_path.write_text(json.dumps(all_results, indent=2, default=str))
-    print(f"\nAll results saved to {results_path}")
+    print_table(all_results, models, datasets)
+    save_results(all_results)
 
 
 if __name__ == "__main__":
