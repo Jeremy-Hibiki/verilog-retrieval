@@ -86,24 +86,17 @@ def categorize_modules(pairs):
     functional_keywords = {
         "alu": ["alu", "arith", "add", "sub", "mul", "div", "accumulator"],
         "counter": ["counter", "cnt"],
-        "shift_register": ["shift", "shifter"],
         "mux": ["mux", "multiplexer", "selector"],
-        "decoder": ["decoder", "encoder", "decode", "encode"],
-        "register": ["register", "reg_file", "regfile"],
+        "decoder": ["decoder", "encoder", "decode", "encode", "priority", "arbiter", "arb"],
+        "register": ["register", "reg_file", "regfile", "shift", "shifter"],
         "fsm": ["fsm", "state_machine", "controller", "ctrl"],
         "ram": ["ram", "memory", "mem"],
         "fifo": ["fifo", "buffer", "queue"],
-        "uart": ["uart", "serial", "baud"],
-        "spi": ["spi"],
-        "i2c": ["i2c"],
-        "timer": ["timer", "pwm"],
-        "comparator": ["comparator", "compare"],
-        "priority_encoder": ["priority", "arbiter", "arb"],
-        "parity": ["parity", "crc", "checksum"],
-        "clock_divider": ["clock_div", "clk_div", "divider", "prescaler"],
+        "serial": ["uart", "serial", "baud", "spi", "i2c"],
+        "timer": ["timer", "pwm", "clock_div", "clk_div", "divider", "prescaler"],
+        "checker": ["parity", "crc", "checksum", "comparator", "compare"],
         "pipeline": ["pipeline", "pipe"],
         "display": ["display", "seven_seg", "sevenseg", "segment"],
-        "fifo": ["fifo"],
     }
 
     for p in pairs:
@@ -116,9 +109,6 @@ def categorize_modules(pairs):
             for kw in keywords:
                 if kw in name_lower or kw in rtl_lower[:200]:
                     matched.add(cat)
-
-        if not matched:
-            matched = {"other"}
 
         for cat in matched:
             if cat not in categories:

@@ -7,38 +7,18 @@
 ```
 verilog-retrieval/
 ├── data/
-│   ├── raw/codev_r1_sft.jsonl        # 原始数据 87K 条
-│   ├── clean/                         # 清洗后 82,903 对 {Spec, RTL}
-│   │   └── 00000-09999/ ... 80000-89999/
-│   └── ir/                            # IR 评测数据集
-│       ├── original/                   # 82,903
-│       ├── normalized/                 # 82,903
-│       ├── hard_alu/                   # 26,977
-│       ├── hard_ram/                   # 25,551
-│       ├── hard_other/                 # 22,247
-│       ├── hard_counter/               # 9,330
-│       ├── hard_fsm/                   # 6,419
-│       ├── hard_mux/                   # 3,641
-│       ├── hard_shift_register/        # 3,390
-│       ├── hard_decoder/               # 3,025
-│       ├── hard_register/              # 2,983
-│       ├── hard_display/               # 2,406
-│       ├── hard_uart/                  # 2,147
-│       ├── hard_clock_divider/         # 1,612
-│       ├── hard_fifo/                  # 1,540
-│       ├── hard_timer/                 # 1,198
-│       ├── hard_parity/                # 693
-│       ├── hard_spi/                   # 692
-│       ├── hard_pipeline/              # 662
-│       ├── hard_priority_encoder/      # 552
-│       ├── hard_comparator/            # 476
-│       ├── hard_i2c/                   # 195
+│   ├── raw/               # 原始 JSONL
+│   ├── clean/              # 清洗后 {Spec, RTL} 对，按 10000 分批
+│   └── ir/                 # IR 评测数据集
+│       ├── original/
+│       ├── normalized/
+│       ├── hard_*/         # 13 个按功能类别拆分的子集
 │       └── category_stats.json
-├── results/                           # 评测结果
+├── results/                # 评测结果
 ├── scripts/
-│   ├── extract_and_clean.py           # Step 1
-│   ├── build_ir_datasets.py           # Step 2
-│   └── evaluate.py                    # Step 3
+│   ├── extract_and_clean.py
+│   ├── build_ir_datasets.py
+│   └── evaluate.py
 └── pyproject.toml
 ```
 
@@ -96,9 +76,20 @@ uv run scripts/evaluate.py --list
 
 ## 数据统计
 
-| 阶段 | 数量 |
-|------|------|
-| 原始数据 | 87,321 |
-| 清洗后 | 82,903 |
-| IR 数据集 (original/normalized) | 82,903 |
-| 难样本子集 | 20 个类别，共 115,736 条 |
+| 数据集 | 查询数 |
+|--------|--------|
+| original | 82,903 |
+| normalized | 82,903 |
+| hard_alu | 26,977 |
+| hard_ram | 25,551 |
+| hard_counter | 9,330 |
+| hard_fsm | 6,419 |
+| hard_register | 6,051 |
+| hard_mux | 3,641 |
+| hard_decoder | 3,446 |
+| hard_serial | 3,022 |
+| hard_timer | 2,765 |
+| hard_display | 2,406 |
+| hard_fifo | 2,194 |
+| hard_checker | 1,167 |
+| hard_pipeline | 662 |
