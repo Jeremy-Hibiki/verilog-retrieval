@@ -1,1 +1,0 @@
-from sentence_transformers.sentence_transformer.evaluation import InformationRetrievalEvaluator
