@@ -220,10 +220,18 @@ def main():
     all_available = discover_datasets()
 
     if args.list:
-        print("Available datasets:")
-        for ds in all_available:
+        print("Available datasets:\n")
+        base = [d for d in all_available if not d.startswith("hard_")]
+        hard = [d for d in all_available if d.startswith("hard_")]
+        for ds in base:
             q = json.loads((DATA_DIR / ds / "queries.json").read_text())
             print(f"  {ds} ({len(q)} queries)")
+        if hard:
+            print(f"\n  Hard samples ({len(hard)} categories):")
+            for ds in hard:
+                q = json.loads((DATA_DIR / ds / "queries.json").read_text())
+                label = ds.removeprefix("hard_")
+                print(f"    {label:20s} ({len(q)} queries)")
         return
 
     models = args.models or MODELS
