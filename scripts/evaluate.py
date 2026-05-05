@@ -45,12 +45,22 @@ METRICS = [
 ]
 
 
-def load_dataset(name: str):
+def load_dataset(name: str, limit: int = 0):
     ds_dir = DATA_DIR / name
     queries = json.loads((ds_dir / "queries.json").read_text())
     corpus = json.loads((ds_dir / "corpus.json").read_text())
     relevant_docs_raw = json.loads((ds_dir / "relevant_docs.json").read_text())
     relevant_docs = {k: set(v) for k, v in relevant_docs_raw.items()}
+
+    if limit > 0:
+        q_items = list(queries.items())[:limit]
+        queries = dict(q_items)
+        relevant_docs = {k: relevant_docs[k] for k in queries if k in relevant_docs}
+        c_ids = set()
+        for v in relevant_docs.values():
+            c_ids.update(v)
+        corpus = {k: corpus[k] for k in c_ids}
+
     return queries, corpus, relevant_docs
 
 
@@ -62,9 +72,10 @@ def cleanup():
         torch.cuda.synchronize()
 
 
-def evaluate_one(model_name: str, dataset_name: str, output_dir: Path) -> dict:
+@torch.no_grad()
+def evaluate_one(model_name: str, dataset_name: str, output_dir: Path, limit: int = 0) -> dict:
     """Evaluate one model on one dataset, return metrics dict."""
-    queries, corpus, relevant_docs = load_dataset(dataset_name)
+    queries, corpus, relevant_docs = load_dataset(dataset_name, limit=limit)
 
     offline = os.environ.get("HF_HUB_OFFLINE", "0") == "1"
     model = SentenceTransformer(
@@ -72,7 +83,7 @@ def evaluate_one(model_name: str, dataset_name: str, output_dir: Path) -> dict:
         trust_remote_code=True,
         model_kwargs={
             "attn_implementation": "flash_attention_2",
-            "torch_dtype": "bfloat16",
+            # "torch_dtype": "bfloat16",
         },
         local_files_only=offline,
     )
@@ -87,6 +98,7 @@ def evaluate_one(model_name: str, dataset_name: str, output_dir: Path) -> dict:
         mrr_at_k=[10],
         name=f"{model_name.replace('/', '_')}_{dataset_name}",
         show_progress_bar=True,
+        batch_size=16,
     )
 
     results = evaluator(model, output_path=str(output_dir))
@@ -165,20 +177,32 @@ def save_results(all_results: dict):
 
 
 def main():
-    models = sys.argv[1:] if len(sys.argv) > 1 else MODELS
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Evaluate IR models on NL->RTL benchmark")
+    parser.add_argument("models", nargs="*", help="Model names (default: all)")
+    parser.add_argument("--test", type=int, default=0, metavar="N", help="Use only first N queries for quick testing")
+    args = parser.parse_args()
+
+    models = args.models or MODELS
+    limit = args.test
     datasets = [d for d in DATASETS if (DATA_DIR / d).exists()]
+
+    if limit:
+        print(f"[TEST MODE] Using first {limit} queries per dataset")
 
     all_results: dict = {}
 
     for model_name in models:
         for ds_name in datasets:
             label = f"{model_name}/{ds_name}"
-            output_dir = RESULTS_DIR / model_name.replace("/", "_") / ds_name
+            suffix = f"_test{limit}" if limit else ""
+            output_dir = RESULTS_DIR / model_name.replace("/", "_") / f"{ds_name}{suffix}"
             output_dir.mkdir(parents=True, exist_ok=True)
 
             print(f"\n>>> {label}")
             try:
-                results = evaluate_one(model_name, ds_name, output_dir)
+                results = evaluate_one(model_name, ds_name, output_dir, limit=limit)
                 all_results[label] = results
                 for key in sorted(results):
                     if any(m in key for m in ["Recall", "NDCG", "MRR"]):
