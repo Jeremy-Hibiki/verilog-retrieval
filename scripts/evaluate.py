@@ -85,7 +85,7 @@ def evaluate_one(model_name: str, dataset_name: str, output_dir: Path) -> dict:
         accuracy_at_k=[1],
         precision_recall_at_k=[1, 5, 10, 20],
         mrr_at_k=[10],
-        name=f"{model_name}_{dataset_name}",
+        name=f"{model_name.replace('/', '_')}_{dataset_name}",
         show_progress_bar=True,
     )
 
