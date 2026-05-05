@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract and clean RTL data from CodeV SFT JSONL."""
+"""Extract, clean, and deduplicate RTL data from CodeV SFT JSONL."""
 
 import json
 import os
@@ -7,6 +7,8 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
+
+import pyslang
 
 RAW_PATH = "data/raw/codev_r1_sft.jsonl"
 CLEAN_DIR = "data/clean"
@@ -25,21 +27,17 @@ def extract_rtl_code(response: str) -> str | None:
 
 
 def extract_top_module(code: str) -> str | None:
-    """Extract the first module name from RTL code."""
     m = re.search(r"module\s+(\w+)", code)
     return m.group(1) if m else None
 
 
 def is_testbench(code: str) -> bool:
-    """Check if code is a testbench."""
-    # System task count
     sys_tasks = len(re.findall(
         r"\$(display|finish|monitor|dumpfile|dumpvars|fwrite|fopen|fclose|readmemh|readmemb|stime|time)",
         code,
     ))
     has_initial = bool(re.search(r"\binitial\b", code))
 
-    # Module name suggests TB
     m = re.search(r"module\s+(\w+)", code)
     if m:
         name = m.group(1).lower()
@@ -47,7 +45,6 @@ def is_testbench(code: str) -> bool:
     else:
         tb_name = False
 
-    # Strong TB: system tasks + initial, or TB-named module with system tasks
     if sys_tasks >= 2 and has_initial:
         return True
     if sys_tasks >= 1 and tb_name and has_initial:
@@ -59,8 +56,6 @@ def is_testbench(code: str) -> bool:
 
 
 def is_gate_level(code: str) -> bool:
-    """Check if code is gate-level / technology-mapped."""
-    # Standard cell patterns
     gate_cells = re.findall(
         r"\b(AND\d*X\d|NAND\d*X\d|OR\d*X\d|NOR\d*X\d|INVX\d|BUF\d*X\d|"
         r"DFF\d*X\d|MUX\d*X\d|AOI\d*X\d|OAI\d*X\d|XOR\d*X\d|XNOR\d*X\d|"
@@ -70,14 +65,11 @@ def is_gate_level(code: str) -> bool:
     if len(gate_cells) >= 3:
         return True
 
-    # Verilog built-in gate primitives used in structural style
-    # Pattern: `and(out, a, b);` or `not(out, in);`
     primitives = r"\b(and|or|not|nand|nor|xor|xnor|buf|bufif[01]|notif[01])\s*\([^)]*\)\s*;"
     gate_prims = re.findall(primitives, code)
     if len(gate_prims) >= 3:
         return True
 
-    # Instantiation-heavy with dot syntax for cells
     cell_insts = re.findall(r"\b\w+\s+\.\w+\s*\(", code)
     if len(cell_insts) >= 5:
         inst_names = re.findall(r"(\w+)\s+\.", code)
@@ -89,7 +81,6 @@ def is_gate_level(code: str) -> bool:
 
 
 def check_syntax(code: str) -> bool:
-    """Check RTL code syntax using verible-verilog-syntax."""
     with tempfile.NamedTemporaryFile(mode="w", suffix=".v", delete=False) as f:
         f.write(code)
         f.flush()
@@ -108,7 +99,6 @@ def check_syntax(code: str) -> bool:
 
 
 def format_code(code: str) -> str | None:
-    """Format RTL code using verible-verilog-format."""
     with tempfile.NamedTemporaryFile(mode="w", suffix=".v", delete=False) as f:
         f.write(code)
         f.flush()
@@ -128,8 +118,44 @@ def format_code(code: str) -> str | None:
             os.unlink(f.name)
 
 
+def normalize_ast(code: str) -> str | None:
+    """Parse RTL and produce a canonical string with all identifiers replaced."""
+    counter = [0]
+    id_map = {}
+
+    def norm_id(name):
+        if name not in id_map:
+            id_map[name] = f"ID{counter[0]}"
+            counter[0] += 1
+        return id_map[name]
+
+    def visit(node):
+        if isinstance(node, dict):
+            result = {}
+            for k, v in node.items():
+                if k == "trivia":
+                    continue
+                if k == "text" and isinstance(v, str):
+                    kind = node.get("kind", "")
+                    if kind in ("Identifier", "IdentifierName", "IdentifierToken"):
+                        result[k] = norm_id(v)
+                    else:
+                        result[k] = v
+                else:
+                    result[k] = visit(v)
+            return result
+        elif isinstance(node, list):
+            return [visit(item) for item in node]
+        return node
+
+    try:
+        tree = pyslang.SyntaxTree.fromText(code)
+        return json.dumps(visit(json.loads(tree.root.to_json())), sort_keys=True)
+    except Exception:
+        return None
+
+
 def get_batch_dir(index: int) -> str:
-    """Get the batch directory name for a given index."""
     start = (index // BATCH_SIZE) * BATCH_SIZE
     end = start + BATCH_SIZE - 1
     return f"{start:05d}-{end:05d}"
@@ -144,8 +170,12 @@ def main():
         "gate_level": 0,
         "syntax_fail": 0,
         "format_fail": 0,
+        "duplicate": 0,
         "success": 0,
     }
+
+    seen_exact = set()
+    seen_normalized = set()
 
     with open(RAW_PATH) as f:
         for raw_idx, line in enumerate(f):
@@ -160,7 +190,7 @@ def main():
                     f"tb={stats['testbench']}, "
                     f"gate={stats['gate_level']}, "
                     f"syntax_fail={stats['syntax_fail']}, "
-                    f"fmt_fail={stats['format_fail']}"
+                    f"dup={stats['duplicate']}"
                 )
 
             try:
@@ -171,54 +201,60 @@ def main():
             prompt = d.get("prompt", "")
             response = d.get("response", "")
 
-            # Extract RTL code
             code = extract_rtl_code(response)
             if code is None:
                 stats["no_code_block"] += 1
                 continue
 
-            # Check for module
             top_module = extract_top_module(code)
             if top_module is None:
                 stats["no_module"] += 1
                 continue
 
-            # Filter testbench
             if is_testbench(code):
                 stats["testbench"] += 1
                 continue
 
-            # Filter gate-level
             if is_gate_level(code):
                 stats["gate_level"] += 1
                 continue
 
-            # Syntax check
             if not check_syntax(code):
                 stats["syntax_fail"] += 1
                 continue
 
-            # Format
             formatted = format_code(code)
             if formatted is None:
                 stats["format_fail"] += 1
                 continue
 
-            # Save files using raw_idx (original line number)
+            # Exact dedup
+            exact_key = hash(formatted)
+            if exact_key in seen_exact:
+                stats["duplicate"] += 1
+                continue
+            seen_exact.add(exact_key)
+
+            # AST-normalized dedup (identifier-agnostic)
+            norm = normalize_ast(formatted)
+            if norm is not None:
+                norm_key = hash(norm)
+                if norm_key in seen_normalized:
+                    stats["duplicate"] += 1
+                    continue
+                seen_normalized.add(norm_key)
+
+            # Write files
             batch_dir = get_batch_dir(raw_idx)
             out_dir = Path(CLEAN_DIR) / batch_dir
             out_dir.mkdir(parents=True, exist_ok=True)
 
             fname = f"{raw_idx:05d}.{top_module}"
-            txt_path = out_dir / f"{fname}.txt"
-            v_path = out_dir / f"{fname}.v"
-
-            txt_path.write_text(prompt)
-            v_path.write_text(formatted)
+            (out_dir / f"{fname}.txt").write_text(prompt)
+            (out_dir / f"{fname}.v").write_text(formatted)
 
             stats["success"] += 1
 
-    # Save stats
     stats_path = Path(CLEAN_DIR) / "stats.json"
     stats_path.write_text(json.dumps(stats, indent=2))
 

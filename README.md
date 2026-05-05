@@ -36,7 +36,7 @@ uv sync
 uv run scripts/extract_and_clean.py
 ```
 
-**过滤规则：** 无代码块 → 无 module → Testbench → 门级（含 Verilog 门原语）→ Verible 语法失败 → 格式化。
+**过滤规则：** 无代码块 → 无 module → Testbench → 门级（含 Verilog 门原语）→ Verible 语法失败 → 格式化 → 精确去重 → AST 归一化去重（标识符无关的结构重复）。
 
 文件名保留原始 JSONL 行号，被过滤的条目序号跳过。命名：`{NNNNN}.{module_name}.txt/.v`，每 10000 条一个子目录。
 
@@ -46,8 +46,8 @@ uv run scripts/extract_and_clean.py
 uv run scripts/build_ir_datasets.py
 ```
 
-- **`original`** — 原始 {Spec, RTL} 对 (82,903)
-- **`normalized`** — 去注释、top module 重命名为 `top` (82,903)
+- **`original`** — 原始 {Spec, RTL} 对 (79,738)
+- **`normalized`** — 去注释、top module 重命名为 `top` (79,738)
 - **`hard_<cat>`** — 按功能类别拆分的 20 个子集，同类内检索，模型须在功能近似的设计中找到正确匹配
 
 ### Step 3: 运行评测
@@ -78,18 +78,18 @@ uv run scripts/evaluate.py --list
 
 | 数据集 | 查询数 |
 |--------|--------|
-| original | 82,903 |
-| normalized | 82,903 |
-| hard_alu | 26,977 |
-| hard_ram | 25,551 |
-| hard_counter | 9,330 |
-| hard_fsm | 6,419 |
-| hard_register | 6,051 |
-| hard_mux | 3,641 |
-| hard_decoder | 3,446 |
-| hard_serial | 3,022 |
-| hard_timer | 2,765 |
-| hard_display | 2,406 |
-| hard_fifo | 2,194 |
-| hard_checker | 1,167 |
-| hard_pipeline | 662 |
+| original | 79,738 |
+| normalized | 79,738 |
+| hard_alu | 26,403 |
+| hard_ram | 24,881 |
+| hard_counter | 9,193 |
+| hard_fsm | 6,371 |
+| hard_register | 5,872 |
+| hard_decoder | 3,196 |
+| hard_mux | 3,098 |
+| hard_serial | 3,016 |
+| hard_timer | 2,711 |
+| hard_fifo | 2,182 |
+| hard_display | 2,077 |
+| hard_checker | 1,154 |
+| hard_pipeline | 650 |
